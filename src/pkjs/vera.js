@@ -5,7 +5,7 @@ var SVC_TEMP = 'urn:upnp-org:serviceId:TemperatureSensor1';
 var SVC_HVAC_STATE = 'urn:micasaverde-com:serviceId:HVAC_OperatingState1';
 var SVC_SETPOINT_HEAT = 'urn:upnp-org:serviceId:TemperatureSetpoint1_Heat';
 
-var TIMEOUT_MS = 8000;
+var TIMEOUT_MS = 5000;
 
 function base(ip) {
   return 'http://' + ip + ':3480/data_request?';
@@ -28,9 +28,16 @@ function setpointUrl(ip, device, value) {
 function httpGet(url, cb) {
   var xhr = new XMLHttpRequest();
   var done = false;
+  // Our own deadline: xhr.timeout isn't honoured by every phone app, and a
+  // request that never finishes would otherwise stop polling for good.
+  var watchdog = setTimeout(function () {
+    try { xhr.abort(); } catch (e) { /* ignore */ }
+    finish(new Error('Vera timed out'));
+  }, TIMEOUT_MS + 500);
   function finish(err, text) {
     if (done) return;
     done = true;
+    clearTimeout(watchdog);
     cb(err, text);
   }
   xhr.onload = function () {
@@ -41,7 +48,7 @@ function httpGet(url, cb) {
     }
   };
   xhr.onerror = function () { finish(new Error('No connection')); };
-  xhr.ontimeout = function () { finish(new Error('Timed out')); };
+  xhr.ontimeout = function () { finish(new Error('Vera timed out')); };
   xhr.open('GET', url, true);
   try { xhr.timeout = TIMEOUT_MS; } catch (e) { /* not supported everywhere */ }
   xhr.send();
